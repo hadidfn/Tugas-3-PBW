@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Bahan Ajar UT</title>
+    <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+    <div id="app">
+        <nav class="navbar">
+            <button @click="tab = 'stok'" :class="{ active: tab === 'stok' }">Stok Bahan Ajar</button>
+            <button @click="tab = 'tracking'" :class="{ active: tab === 'tracking' }">Tracking DO</button>
+            <button @click="tab = 'order'" :class="{ active: tab === 'order' }">Pemesanan</button>
+        </nav>
+
+        <main>
+            <section v-show="tab === 'stok'">
+                <h2>Halaman Stok Bahan Ajar</h2>
+                <ba-stock-table 
+                    :stok="state.stok" 
+                    :upbjj-list="state.upbjjList" 
+                    :kategori-list="state.kategoriList"
+                    @delete-request="confirmDelete">
+                </ba-stock-table>
+            </section>
+
+            <section v-show="tab === 'tracking'">
+                <h2>Tracking Delivery Order</h2>
+                <do-tracking :tracking-data="state.tracking"></do-tracking>
+            </section>
+
+            <section v-show="tab === 'order'">
+                <h2>Pemesanan / Input DO Baru</h2>
+                <order-form 
+                    :paket="state.paket" 
+                    :ekspedisi="state.pengirimanList"
+                    :tracking-data="state.tracking"
+                    @save-do="saveNewDO">
+                </order-form>
+            </section>
+        </main>
+
+        <app-modal ref="modal" @confirm="executeDelete"></app-modal>
+    </div>
+
+    <template id="tpl-stock">
+        <div>
+            <div class="filters">
+                <label>Filter UT-Daerah:
+                    <select v-model="filterUpbjj">
+                        <option value="">Semua</option>
+                        <option v-for="u in upbjjList" :value="u" v-text="u"></option>
+                    </select>
+                </label>
+                <label v-if="filterUpbjj">Kategori:
+                    <select v-model="filterKategori">
+                        <option value="">Semua</option>
+                        <option v-for="k in kategoriList" :value="k" v-text="k"></option>
+                    </select>
+                </label>
+                <label>
+                    <input type="checkbox" v-model="filterAlert"> Hanya Tampilkan Re-order (Stok &lt; Safety / Kosong)
+                </label>
+                <br><br>
+                <label>Urutkan berdasarkan:
+                    <select v-model="sortBy">
+                        <option value="">Tidak ada</option>
+                        <option value="judul">Judul</option>
+                        <option value="stok">Stok (Terkecil)</option>
+                        <option value="harga">Harga (Terkecil)</option>
+                    </select>
+                </label>
+                <button @click="resetFilter">Reset Filter</button>
+            </div>
+
+            <table border="1" width="100%" cellpadding="5" style="margin-top:10px; border-collapse:collapse;">
+                <thead>
+                    <tr>
+                        <th>Kode</th>
+                        <th>Judul</th>
+                        <th>Kategori</th>
+                        <th>UT-Daerah</th>
+                        <th>Lokasi Rak</th>
+                        <th>Harga</th>
+                        <th>Stok</th>
+                        <th>Safety</th>
+                        <th>Status</th>
+                        <th>Aksi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr v-for="(item, index) in filteredAndSortedStock" :key="item.kode">
+                        <td v-if="editIndex === index"><input v-model="editItem.kode" @keyup.enter="saveEdit(index)"></td>
+                        <td v-if="editIndex === index"><input v-model="editItem.judul" @keyup.enter="saveEdit(index)"></td>
+                        <td v-if="editIndex === index">
+                            <select v-model="editItem.kategori" @keyup.enter="saveEdit(index)">
+                                <option v-for="k in kategoriList" :value="k">{{ k }}</option>
+                            </select>
+                        </td>
+                        <td v-if="editIndex === index">
+                            <select v-model="editItem.upbjj" @keyup.enter="saveEdit(index)">
+                                <option v-for="u in upbjjList" :value="u">{{ u }}</option>
+                            </select>
+                        </td>
+                        <td v-if="editIndex === index"><input v-model="editItem.lokasiRak" @keyup.enter="saveEdit(index)"></td>
+                        <td v-if="editIndex === index"><input type="number" v-model="editItem.harga" @keyup.enter="saveEdit(index)"></td>
+                        <td v-if="editIndex === index"><input type="number" v-model="editItem.qty" @keyup.enter="saveEdit(index)"></td>
+                        <td v-if="editIndex === index"><input type="number" v-model="editItem.safety" @keyup.enter="saveEdit(index)"></td>
+                        <td v-if="editIndex === index">-</td>
+                        <td v-if="editIndex === index">
+                            <button @click="saveEdit(index)">Simpan</button>
+                            <button @click="cancelEdit()">Batal</button>
+                        </td>
+
+                        <td v-if="editIndex !== index" v-text="item.kode"></td>
+                        <td v-if="editIndex !== index" v-text="item.judul"></td>
+                        <td v-if="editIndex !== index" v-text="item.kategori"></td>
+                        <td v-if="editIndex !== index" v-text="item.upbjj"></td>
+                        <td v-if="editIndex !== index" v-text="item.lokasiRak"></td>
+                        <td v-if="editIndex !== index">{{ item.harga | currency }}</td>
+                        <td v-if="editIndex !== index">{{ item.qty | satuan }}</td>
+                        <td v-if="editIndex !== index">{{ item.safety | satuan }}</td>
+                        <td v-if="editIndex !== index">
+                            <status-badge :qty="item.qty" :safety="item.safety" :catatan="item.catatanHTML"></status-badge>
+                        </td>
+                        <td v-if="editIndex !== index">
+                            <button @click="startEdit(index, item)">Edit</button>
+                            <button @click="$emit('delete-request', item.kode)">Hapus</button>
+                        </td>
+                    </tr>
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="10" style="background:#f4f4f4;"><strong>Tambah Bahan Ajar (Tekan Enter pada form untuk simpan)</strong></td>
+                    </tr>
+                    <tr>
+                        <td><input v-model="newItem.kode" placeholder="Kode" @keyup.enter="addStock"></td>
+                        <td><input v-model="newItem.judul" placeholder="Judul" @keyup.enter="addStock"></td>
+                        <td>
+                            <select v-model="newItem.kategori" @keyup.enter="addStock">
+                                <option v-for="k in kategoriList" :value="k">{{ k }}</option>
+                            </select>
+                        </td>
+                        <td>
+                            <select v-model="newItem.upbjj" @keyup.enter="addStock">
+                                <option v-for="u in upbjjList" :value="u">{{ u }}</option>
+                            </select>
+                        </td>
+                        <td><input v-model="newItem.lokasiRak" placeholder="Rak" @keyup.enter="addStock"></td>
+                        <td><input type="number" v-model="newItem.harga" placeholder="Harga" @keyup.enter="addStock"></td>
+                        <td><input type="number" v-model="newItem.qty" placeholder="Stok" @keyup.enter="addStock"></td>
+                        <td><input type="number" v-model="newItem.safety" placeholder="Safety" @keyup.enter="addStock"></td>
+                        <td>-</td>
+                        <td><button @click="addStock">Tambah</button></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </template>
+
+    <template id="tpl-badge">
+        <div class="tooltip">
+            <span :class="statusClass" style="font-weight:bold;">
+                <span v-if="qty == 0">❌ Kosong</span>
+                <span v-else-if="qty < safety">⚠️ Menipis</span>
+                <span v-else>✅ Aman</span>
+            </span>
+            <div class="tooltiptext" v-if="catatan" v-html="catatan"></div>
+        </div>
+    </template>
+
+    <template id="tpl-tracking">
+        <div>
+            <div class="search-box">
+                <input type="text" v-model="searchQuery" @keyup.enter="searchData" @keyup.esc="resetSearch" placeholder="Cari No DO atau NIM lalu Enter...">
+                <button @click="searchData">Cari</button>
+                <button @click="resetSearch">Reset (Esc)</button>
+            </div>
+            
+            <div v-if="resultFound" style="margin-top: 15px;">
+                <div v-for="(val, key) in resultData" :key="key" style="border:1px solid #ccc; padding: 10px; margin-bottom: 10px;">
+                    <h3>Nomor DO: {{ key }}</h3>
+                    <p><strong>NIM:</strong> {{ val.nim }} | <strong>Nama:</strong> {{ val.nama }}</p>
+                    <p><strong>Status:</strong> {{ val.status }} | <strong>Ekspedisi:</strong> {{ val.ekspedisi }}</p>
+                    <p><strong>Tanggal Kirim:</strong> {{ val.tanggalKirim | tanggal }}</p>
+                    <p><strong>Paket:</strong> {{ val.paket }} | <strong>Total:</strong> {{ val.total | currency }}</p>
+                    
+                    <h4>Riwayat Perjalanan:</h4>
+                    <ul>
+                        <li v-for="p in val.perjalanan" :key="p.waktu">
+                            {{ p.waktu }} - {{ p.keterangan }}
+                        </li>
+                    </ul>
+
+                    <div style="margin-top: 10px;">
+                        <input v-model="newProgress" placeholder="Keterangan progress baru..." @keyup.enter="addProgress(val.perjalanan)">
+                        <button @click="addProgress(val.perjalanan)">Tambah Progress</button>
+                    </div>
+                </div>
+            </div>
+            <p v-else-if="hasSearched" style="color:red;">Data tidak ditemukan.</p>
+        </div>
+    </template>
+
+    <template id="tpl-order">
+        <div class="form-container">
+            <p><strong>Nomor DO (Auto):</strong> {{ generatedDo }}</p>
+            <label>NIM: <input type="text" v-model="form.nim"></label><br><br>
+            <label>Nama: <input type="text" v-model="form.nama"></label><br><br>
+            
+            <label>Ekspedisi: 
+                <select v-model="form.ekspedisi">
+                    <option v-for="eks in ekspedisi" :value="eks.nama">{{ eks.kode }} - {{ eks.nama }}</option>
+                </select>
+            </label><br><br>
+
+            <label>Paket Bahan Ajar:
+                <select v-model="form.paket">
+                    <option v-for="p in paket" :value="p">{{ p.kode }} - {{ p.nama }}</option>
+                </select>
+            </label><br>
+            
+            <div v-if="form.paket" style="background: #eef; padding: 10px; margin: 10px 0;">
+                <strong>Isi Paket:</strong>
+                <ul>
+                    <li v-for="isi in form.paket.isi" :key="isi">{{ isi }}</li>
+                </ul>
+            </div><br>
+
+            <label>Tanggal Kirim: <input type="date" v-model="form.tanggal"></label>
+            <p><strong>Total Harga:</strong> {{ totalHarga | currency }}</p>
+
+            <button @click="submitOrder">Simpan Order</button>
+        </div>
+    </template>
+
+    <template id="tpl-modal">
+        <div class="modal" v-show="isOpen">
+            <div class="modal-content">
+                <h3>Konfirmasi Hapus</h3>
+                <p>Apakah Anda yakin ingin menghapus bahan ajar kode <strong>{{ deleteKode }}</strong>?</p>
+                <button @click="confirm">Ya, Hapus</button>
+                <button @click="close">Batal</button>
+            </div>
+        </div>
+    </template>
+
+    <script src="https://cdn.jsdelivr.net/npm/vue@2/dist/vue.js"></script>
+    <script src="js/services/api.js"></script>
+    <script src="js/components/stock-table.js"></script>
+    <script src="js/components/do-tracking.js"></script>
+    <script src="js/components/order-form.js"></script>
+    <script src="js/components/status-badge.js"></script>
+    <script src="js/components/app-modal.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>
